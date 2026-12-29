@@ -127,7 +127,7 @@ jobs:
           if ($env:OPEN) {
             # 공개한 뒤: 새로 만들지 않고 누구나 받는 그 파일을 받아 쓴다
             Q download {
-              Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.2.8/ieum-0.2.8-win-x64.exe" -OutFile C:\installer\give.exe
+              Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.2.9/ieum-0.2.9-win-x64.exe" -OutFile C:\installer\give.exe
               $h = (Get-FileHash C:\installer\give.exe).Hash.ToLower(); $h; if ($h -ne $env:OPEN) { throw "해시가 다름" }
             }
           }
@@ -241,7 +241,7 @@ jobs:
           Q upgrade {
             $p = Start-Process C:\installer\give.exe -ArgumentList "/S" -Wait -PassThru
             $n = @(Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Ieum.exe).Count; $v = (Get-Item $env:EXE).VersionInfo.ProductVersion
-            "$($p.ExitCode) $v $n"; if ($p.ExitCode -or $n -ne 1 -or $v -notlike "0.2.8*") { throw "올리기" }
+            "$($p.ExitCode) $v $n"; if ($p.ExitCode -or $n -ne 1 -or $v -notlike "0.2.9*") { throw "올리기" }
           }
           Q up { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT\올리기" --phase=up }
           Done
