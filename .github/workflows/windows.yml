@@ -265,6 +265,14 @@ jobs:
           . C:\log\q.ps1
           Q find { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT" --phase=find }
           Done
+      - name: 찾기 한 번, 한국어를 더한 뒤 한글 사진
+        if: always() && matrix.part == 'hangul' && env.EXE != ''
+        timeout-minutes: 45
+        working-directory: C:\run
+        run: |
+          . C:\log\q.ps1
+          Q find { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT" --phase=find --runs=1 }
+          Done
       - name: 지우기
         if: always() && matrix.part != 'code' && env.EXE != ''
         run: |
