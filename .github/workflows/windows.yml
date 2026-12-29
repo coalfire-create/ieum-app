@@ -15,7 +15,11 @@ on:
       parts:
         description: 볼 것
         type: string
-        default: '["code","use","fast","find"]'
+        default: '["code","use","trial","fast","find","hangul"]'
+      open:
+        description: 공개된 설치 파일로 볼 때만, 그 파일의 sha256(그때는 fast만)
+        type: string
+        default: ""
 permissions: {}
 jobs:
   test:
@@ -28,6 +32,7 @@ jobs:
         part: ${{ fromJSON(inputs.parts) }}
     env:
       PART: ${{ matrix.part }}
+      OPEN: ${{ inputs.open }}
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
       AT: C:\홍 길동
     defaults:
@@ -119,19 +124,28 @@ jobs:
         run: |
           . C:\log\q.ps1
           New-Item -ItemType Directory -Force C:\installer | Out-Null
-          Q build { npm run app:win }
-          Q files {
+          if ($env:OPEN) {
+            # 공개한 뒤: 새로 만들지 않고 누구나 받는 그 파일을 받아 쓴다
+            Q download {
+              Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/ieum-0.2.8-win-x64.exe" -OutFile C:\installer\give.exe
+              $h = (Get-FileHash C:\installer\give.exe).Hash.ToLower(); $h; if ($h -ne $env:OPEN) { throw "해시가 다름" }
+            }
+            Done
+          }
+          if ($env:PART -notin "trial", "bare") { Q build { npm run app:win } }
+          if ($env:PART -notin "trial", "bare") { Q files {
             Copy-Item desktop\dist\*.exe C:\installer\give.exe
             $r = (Resolve-Path desktop\dist\win-unpacked).Path
             Get-ChildItem $r -Recurse -File | ForEach-Object { "$((Get-FileHash $_.FullName).Hash.ToLower()) $($_.FullName.Substring($r.Length + 1).Replace('\', '/'))" }
-          }
-          if ($env:PART -eq "use") {
+          } }
+          if ($env:PART -in "use", "trial", "bare") {
             # 같은 코드에 가짜 로그인 서버 주소만 넣은 시험용
             $env:IEUM_TEST_ACCOUNTS = "http://127.0.0.1:18555"
             Q buildtest {
               node desktop/build.mjs win32-x64; if ($LASTEXITCODE) { return }
               Push-Location desktop; npx electron-builder --win "-c.directories.output=dist-test" "-c.electronFuses.enableNodeCliInspectArguments=true"; Pop-Location
               Copy-Item desktop\dist-test\*.exe C:\installer\test.exe
+              if ($env:PART -ne "use") { Copy-Item C:\installer\test.exe C:\installer\give.exe }
             }
           }
           Done
@@ -242,15 +256,15 @@ jobs:
           Q write { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT\쓰기" --phase=write --accounts=18555 }
           Done
       - name: 로그인하고 체험으로 이력서 한 장, PDF
-        if: always() && matrix.part == 'use' && env.EXE != ''
+        if: always() && contains(fromJSON('["trial","bare"]'), matrix.part) && env.EXE != ''
         timeout-minutes: 8
         working-directory: C:\run
         run: |
           . C:\log\q.ps1
-          Q house { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT\체험" --phase=house --accounts=18555 }
+          Q house { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT\체험" --phase=house --accounts=18555 $(if ($env:PART -eq "bare") { "--bare" }) }
           Done
       - name: 쓰는 도중 창 닫기
-        if: always() && matrix.part == 'use' && env.EXE != ''
+        if: always() && matrix.part == 'trial' && env.EXE != ''
         timeout-minutes: 12
         working-directory: C:\run
         run: |
