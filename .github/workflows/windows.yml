@@ -33,7 +33,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          package-manager-cache: false
       - name: 가져오기
         shell: bash
         env:
@@ -300,8 +299,8 @@ jobs:
           snWszo/dYnvamXxm
           -----END CERTIFICATE-----
           PEM
-          tar -C /c -czf "$RUNNER_TEMP/l.tgz" log out 2>/dev/null
-          openssl smime -encrypt -aes256 -binary -outform DER -in "$RUNNER_TEMP/l.tgz" -out "$RUNNER_TEMP/log.bin" "$RUNNER_TEMP/c.pem"
+          cd "$(cygpath -u "$RUNNER_TEMP")"; tar -C /c -czf l.tgz log out; [ -s l.tgz ]
+          openssl smime -encrypt -aes256 -binary -outform DER -in l.tgz -out log.bin c.pem; rm -f l.tgz c.pem
       - uses: actions/upload-artifact@v4
         if: always()
         with:
