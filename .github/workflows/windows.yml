@@ -17,7 +17,7 @@ on:
         type: string
         default: '["code","use","trial","fast","find","hangul"]'
       open:
-        description: 공개된 설치 파일로 볼 때만, 그 파일의 sha256(그때는 fast만)
+        description: 공개된 설치 파일로 볼 때만, 그 파일의 sha256(fast와 use)
         type: string
         default: ""
 permissions: {}
@@ -127,13 +127,12 @@ jobs:
           if ($env:OPEN) {
             # 공개한 뒤: 새로 만들지 않고 누구나 받는 그 파일을 받아 쓴다
             Q download {
-              Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/ieum-0.2.8-win-x64.exe" -OutFile C:\installer\give.exe
+              Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v0.2.8/ieum-0.2.8-win-x64.exe" -OutFile C:\installer\give.exe
               $h = (Get-FileHash C:\installer\give.exe).Hash.ToLower(); $h; if ($h -ne $env:OPEN) { throw "해시가 다름" }
             }
-            Done
           }
-          if ($env:PART -notin "trial", "bare") { Q build { npm run app:win } }
-          if ($env:PART -notin "trial", "bare") { Q files {
+          if (-not $env:OPEN -and $env:PART -notin "trial", "bare") { Q build { npm run app:win } }
+          if (-not $env:OPEN -and $env:PART -notin "trial", "bare") { Q files {
             Copy-Item desktop\dist\*.exe C:\installer\give.exe
             $r = (Resolve-Path desktop\dist\win-unpacked).Path
             Get-ChildItem $r -Recurse -File | ForEach-Object { "$((Get-FileHash $_.FullName).Hash.ToLower()) $($_.FullName.Substring($r.Length + 1).Replace('\', '/'))" }
