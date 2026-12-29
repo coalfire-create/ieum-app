@@ -109,6 +109,9 @@ jobs:
             if ($LASTEXITCODE -ne 2) { throw "outlook" }
             $global:LASTEXITCODE = 0
           }
+          Q webbuild { npm --prefix web run build }
+          Q playwright { npm i --no-save --legacy-peer-deps playwright; npx playwright install chromium }
+          Q firstrun { node scripts/firstrun.mjs C:\out\flow }
           Done
       # ── 나머지: 설치 파일을 만들어 깔고 쓰고 지운다 ──
       - name: 설치 파일 만들기
