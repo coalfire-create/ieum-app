@@ -1,0 +1,310 @@
+# 내놓기 전 윈도우 시험. 손으로만 켠다. 가상 인물과 가짜 AI·가짜 로그인만 쓴다.
+# 여기에는 통과한 개수만 찍는다. 설치 파일과 소스는 남기지 않는다.
+name: windows
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 시험할 커밋
+        type: string
+        required: true
+      parts:
+        description: 볼 것
+        type: string
+        default: '["code","use","fast","find"]'
+permissions: {}
+jobs:
+  test:
+    name: ${{ matrix.part }}
+    runs-on: windows-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.parts) }}
+    env:
+      PART: ${{ matrix.part }}
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      AT: C:\홍 길동
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 가져오기
+        shell: bash
+        env:
+          K: ${{ secrets.WINTEST_KEY }}
+          R: ${{ secrets.WINTEST_REPO }}
+          C: ${{ inputs.commit }}
+        run: |
+          mkdir -p /c/log /c/out
+          [[ "$C" =~ ^[0-9a-f]{40}$ ]] || { echo "커밋 모양이 아님"; exit 1; }
+          k="$RUNNER_TEMP/k"; trap 'rm -f "$k" "$k.h"' EXIT
+          (umask 077; printf '%s\n' "$K" | tr -d '\r' > "$k")
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$k.h"
+          export GIT_SSH_COMMAND="ssh -i '$k' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$k.h'"
+          git config --global core.autocrlf false; git config --global core.longpaths true
+          { git init -q . && git fetch -q --depth 1 "git@github.com:$R.git" "$C" && git checkout -q --detach FETCH_HEAD; } > /c/log/fetch.txt 2>&1 || { echo "가져오기 안 됨"; exit 1; }
+          rm -f .git/FETCH_HEAD; echo "가져옴"
+      - name: 준비
+        run: |
+          @'
+          [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; $OutputEncoding = [Console]::OutputEncoding
+          # 자세한 말은 파일로만, 여기에는 끝난 코드와 개수만
+          function Q($name, [scriptblock]$do) {
+            $t = Get-Date; $f = "C:\log\$name.txt"; $global:LASTEXITCODE = 0
+            try { & $do *> $f; $c = $global:LASTEXITCODE } catch { "$_`n$($_.ScriptStackTrace)" | Add-Content $f; $c = 99 }
+            $x = @(Get-Content $f -ErrorAction SilentlyContinue)
+            $no = @($x -match '^\d+초 안 됨: ').Count; $yes = @($x -match '^\d+초 됨: ').Count
+            $u = ($x -match '^\S* ?(tests|pass|fail|skipped) \d+$' | ForEach-Object { ($_ -replace '^\D*?(?=[a-z])', '') }) -join ' · '
+            "$name : 코드 $c · $([int]((Get-Date) - $t).TotalSeconds)초$(if ($yes + $no) { " · 됨 $yes · 안 됨 $no" })$(if ($u) { " · $u" })"
+            if ($c -or $no) { $script:bad = 1 }
+          }
+          function Done { if ($script:bad) { exit 1 } else { exit 0 } }
+          function Exe { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Ieum.exe -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          '@ | Set-Content C:\log\q.ps1 -Encoding utf8BOM
+          . C:\log\q.ps1
+          # 진짜 이음 서버에 닿지 않게 막는다(자리와 크레딧을 쓰지 않는다)
+          Add-Content C:\Windows\System32\drivers\etc\hosts "`n127.0.0.1 ieum-resume.vercel.app"
+          Clear-DnsClientCache
+          Q install { npm ci --legacy-peer-deps; if ($LASTEXITCODE) { return }; npm --prefix web ci; if ($LASTEXITCODE) { return }; npm --prefix desktop ci }
+          Done
+
+      # ── code: 코드 시험과 윈도우 도구 ──
+      - name: 타입 검사와 전체 시험
+        if: matrix.part == 'code'
+        run: |
+          . C:\log\q.ps1
+          Q check { npm run check }
+          Q unit { npm test }
+          Done
+      - name: 윈도우 도구
+        if: always() && matrix.part == 'code'
+        run: |
+          . C:\log\q.ps1
+          Q tools {
+            $o = powershell -NoProfile -ExecutionPolicy Bypass -File desktop/win/kakao-export.ps1 -Out "$env:RUNNER_TEMP/k2" -Check; "$LASTEXITCODE $o"
+            if ($LASTEXITCODE -ne 2 -or "$o" -notmatch 'no-kakao') { throw "kakao" }
+            $d = "$env:RUNNER_TEMP/홍 길동"; New-Item -ItemType Directory -Force $d | Out-Null
+            Add-Type -AssemblyName System.Drawing
+            $b = New-Object System.Drawing.Bitmap 1200, 300
+            $g = [System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::White)
+            $g.DrawString("HACKATHON FINAL REPORT 2026", (New-Object System.Drawing.Font "Arial", 40), [System.Drawing.Brushes]::Black, 20, 100); $b.Save("$d/화면 캡처.png")
+            $o = "$d/화면 캡처.png" | powershell -NoProfile -ExecutionPolicy Bypass -File desktop/win/ieum-ocr.ps1; "$LASTEXITCODE $o"
+            if ("$o" -notmatch 'HACKATHON') { throw "ocr" }
+            powershell -NoProfile -Command "Add-Type -AssemblyName System.Speech; `$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; `$s.SetOutputToWaveFile('$d/녹음.wav'); `$s.Speak('Hello hackathon'); `$s.Dispose()"
+            "$d/녹음.wav" | powershell -NoProfile -ExecutionPolicy Bypass -File desktop/win/audio2wav.ps1 -Out (Join-Path (Resolve-Path $d) "out.wav")
+            if ($LASTEXITCODE -ne 0 -or (Get-Item "$d/out.wav").Length -lt 10000) { throw "wav" }
+            $j = powershell -NoProfile -ExecutionPolicy Bypass -File desktop/win/places.ps1; "$j"
+            if (@(($j | ConvertFrom-Json).folders).Count -lt 2) { throw "places" }
+            powershell -NoProfile -ExecutionPolicy Bypass -File desktop/win/outlook.ps1 -Mail -Cal; "$LASTEXITCODE"
+            if ($LASTEXITCODE -ne 2) { throw "outlook" }
+            $global:LASTEXITCODE = 0
+          }
+          Done
+      - name: 소스로 첫 사용 따라가기
+        if: always() && matrix.part == 'code'
+        run: |
+          . C:\log\q.ps1
+          Q webbuild { npm --prefix web run build }
+          Q playwright { npm i --no-save --legacy-peer-deps playwright; npx playwright install chromium }
+          Q firstrun { node scripts/firstrun.mjs C:\out\flow }
+          Done
+
+      # ── 나머지: 설치 파일을 만들어 깔고 쓰고 지운다 ──
+      - name: 설치 파일 만들기
+        if: matrix.part != 'code'
+        run: |
+          . C:\log\q.ps1
+          New-Item -ItemType Directory -Force C:\installer | Out-Null
+          Q build { npm run app:win }
+          Q files {
+            Copy-Item desktop\dist\*.exe C:\installer\give.exe
+            $r = (Resolve-Path desktop\dist\win-unpacked).Path
+            Get-ChildItem $r -Recurse -File | ForEach-Object { "$((Get-FileHash $_.FullName).Hash.ToLower()) $($_.FullName.Substring($r.Length + 1).Replace('\', '/'))" }
+          }
+          if ($env:PART -eq "use") {
+            # 같은 코드에 가짜 로그인 서버 주소만 넣은 시험용
+            $env:IEUM_TEST_ACCOUNTS = "http://127.0.0.1:18555"
+            Q buildtest {
+              node desktop/build.mjs win32-x64; if ($LASTEXITCODE) { return }
+              Push-Location desktop; npx electron-builder --win "-c.directories.output=dist-test" "-c.electronFuses.enableNodeCliInspectArguments=true"; Pop-Location
+              Copy-Item desktop\dist-test\*.exe C:\installer\test.exe
+            }
+          }
+          Done
+      - name: 소스 치우고 설치
+        if: matrix.part != 'code'
+        run: |
+          . C:\log\q.ps1
+          Q prepare {
+            # 앱이 D 드라이브도 뒤지므로 앱이 보지 않는 곳으로 옮긴다
+            New-Item -ItemType Directory -Force C:\run\site, C:\run\docs, C:\old, "$env:AT" | Out-Null
+            Copy-Item scripts, demo -Destination C:\run -Recurse
+            Copy-Item site\api -Destination C:\run\site -Recurse
+            Copy-Item docs\account.sql C:\run\docs
+            Set-Location C:\run
+            cmd /c "rmdir /s /q `"$env:GITHUB_WORKSPACE`""
+            New-Item -ItemType Directory -Force $env:GITHUB_WORKSPACE | Out-Null
+            '{"type":"module"}' | Set-Content package.json
+            npm i --no-audit --no-fund --ignore-scripts playwright fflate "@electric-sql/pglite" "@anthropic-ai/sdk" google-auth-library
+            if ($LASTEXITCODE) { throw "npm" }
+            New-Item HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Set-ItemProperty -Name HideFirstRunExperience -Value 1 -Type DWord
+            if ($env:PART -eq "fast") {
+              npx playwright install chromium --only-shell
+              # 회사·학교 컴퓨터처럼 '문서'를 옮겨 둔다
+              $doc = "$env:AT\OneDrive - 한빛대학교\문서"; New-Item -ItemType Directory -Force $doc | Out-Null
+              Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" Personal $doc
+              Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders" Personal $doc
+            }
+            if ($env:PART -eq "use") { Invoke-WebRequest https://github.com/coalfire-create/ieum-app/releases/download/v0.2.5/ieum-0.2.5-win-x64.exe -OutFile C:\old\first.exe }
+            else { Copy-Item C:\installer\give.exe C:\old\first.exe }
+          }
+          Q setup {
+            $p = Start-Process C:\old\first.exe -ArgumentList "/S" -Wait -PassThru
+            $a = Exe; if ($p.ExitCode -or -not $a) { throw "설치 $($p.ExitCode)" }
+            "$($a.FullName) $($a.VersionInfo.ProductVersion)"
+            "EXE=$($a.FullName)" | Out-File $env:GITHUB_ENV -Append
+          }
+          Done
+      - name: 처음 켜면 창이 뜨나
+        if: always() && matrix.part == 'fast' && env.EXE != ''
+        timeout-minutes: 4
+        run: |
+          . C:\log\q.ps1
+          Q window {
+            # 사람처럼 바로 가기로 켠다(시험용 문을 열지 않는다). 홈과 자료만 빈 곳
+            $lnk = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter '이음*.lnk'
+            if (-not $lnk) { throw "바로 가기 없음" }
+            New-Item -ItemType Directory -Force "$env:AT\첫창\home" | Out-Null
+            $keep = $env:USERPROFILE; $env:USERPROFILE = "$env:AT\첫창\home"; $env:HOME = $env:USERPROFILE; $env:IEUM_USER_DATA = "$env:AT\첫창\data"
+            Start-Process $lnk[0].FullName; $env:USERPROFILE = $keep
+            for ($i = 0; $i -lt 60 -and -not $w; $i++) { Start-Sleep 1; $w = Get-Process Ieum -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle } | Select-Object -First 1 }
+            if (-not $w) { throw "창이 안 뜸" }
+            Start-Sleep 6; $w.Refresh()
+            "$i 초 · $($w.MainWindowTitle) · 답함 $($w.Responding)"
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $m = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($m).CopyFromScreen(0, 0, 0, 0, $m.Size); $m.Save("C:\out\첫창.png")
+            if (-not $w.Responding) { throw "멈춤" }
+            [void]$w.CloseMainWindow()
+            for ($i = 0; $i -lt 20 -and (Get-Process Ieum -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+            if (Get-Process Ieum -ErrorAction SilentlyContinue) { throw "창을 닫아도 남음" }
+          }
+          Done
+      - name: 기록 찾기, PDF, 끄기
+        if: always() && matrix.part == 'fast' && env.EXE != ''
+        timeout-minutes: 20
+        working-directory: C:\run
+        run: |
+          . C:\log\q.ps1
+          Q fast { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT\시험" --phase=fast }
+          Done
+      - name: 안에 든 AI 엔진이 켜지고 답하나
+        if: always() && matrix.part == 'fast' && env.EXE != ''
+        timeout-minutes: 5
+        run: |
+          . C:\log\q.ps1
+          Q engine {
+            Invoke-WebRequest https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/main/SmolLM2-135M-Instruct-Q4_K_M.gguf -OutFile C:\run\tiny.gguf
+            $p = Start-Process (Join-Path (Split-Path $env:EXE) "resources\llama\llama-server.exe") -ArgumentList "-m C:\run\tiny.gguf --port 18080 -c 2048" -PassThru -RedirectStandardError C:\log\llama.txt -RedirectStandardOutput C:\log\llama-out.txt
+            for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; try { if ((Invoke-RestMethod http://127.0.0.1:18080/health).status -eq "ok") { break } } catch {} }
+            $r = Invoke-RestMethod http://127.0.0.1:18080/v1/chat/completions -Method Post -ContentType application/json -Body '{"messages":[{"role":"user","content":"Say hello."}],"max_tokens":20}'
+            Stop-Process -Id $p.Id -Force
+            "$i $($r.choices[0].message.content)"; if (-not $r.choices[0].message.content) { throw "답이 없음" }
+          }
+          Done
+      - name: 0.2.5에서 올리기
+        if: always() && matrix.part == 'use' && env.EXE != ''
+        timeout-minutes: 10
+        working-directory: C:\run
+        run: |
+          . C:\log\q.ps1
+          Q make { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT\올리기" --phase=make --fake }
+          Q upgrade {
+            $p = Start-Process C:\installer\give.exe -ArgumentList "/S" -Wait -PassThru
+            $n = @(Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Ieum.exe).Count; $v = (Get-Item $env:EXE).VersionInfo.ProductVersion
+            "$($p.ExitCode) $v $n"; if ($p.ExitCode -or $n -ne 1 -or $v -notlike "0.2.8*") { throw "올리기" }
+          }
+          Q up { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT\올리기" --phase=up }
+          Done
+      - name: 로그인하고 이력서 한 장, PDF
+        if: always() && matrix.part == 'use' && env.EXE != ''
+        timeout-minutes: 10
+        working-directory: C:\run
+        run: |
+          . C:\log\q.ps1
+          Q swap { $p = Start-Process C:\installer\test.exe -ArgumentList "/S" -Wait -PassThru; if ($p.ExitCode -or -not (Test-Path $env:EXE)) { throw "시험용 설치" } }
+          Q write { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT\쓰기" --phase=write --accounts=18555 }
+          Done
+      - name: 쓰는 도중 창 닫기
+        if: always() && matrix.part == 'use' && env.EXE != ''
+        timeout-minutes: 12
+        working-directory: C:\run
+        run: |
+          . C:\log\q.ps1
+          Q close { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT" --phase=close --accounts=18555 }
+          Done
+      - name: 찾기 다섯 번과 한글 사진
+        if: always() && matrix.part == 'find' && env.EXE != ''
+        timeout-minutes: 35
+        working-directory: C:\run
+        run: |
+          . C:\log\q.ps1
+          Q find { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT" --phase=find }
+          Done
+      - name: 지우기
+        if: always() && matrix.part != 'code' && env.EXE != ''
+        run: |
+          . C:\log\q.ps1
+          Q remove {
+            $dir = Split-Path $env:EXE
+            Start-Process (Get-ChildItem $dir -Filter "Uninstall*.exe" | Select-Object -First 1).FullName -ArgumentList "/S" -Wait
+            for ($i = 0; $i -lt 30 -and (Test-Path $env:EXE); $i++) { Start-Sleep 1 }
+            Start-Sleep 2
+            $left = @(Get-ChildItem $dir -Recurse -File -ErrorAction SilentlyContinue).Count
+            $reg = @(Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" | Where-Object DisplayName -like "이음*").Count
+            $lnk = @(Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", ([Environment]::GetFolderPath('Desktop')) -Recurse -Filter '이음*.lnk').Count
+            "$left $reg $lnk"; if ($left -or $reg -or $lnk) { throw "덜 지워짐" }
+          }
+          Done
+      - name: 자세한 기록을 암호로 묶기
+        if: always()
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/c.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIDmDCCAgACCQCrhF3kZgXE9TANBgkqhkiG9w0BAQsFADAOMQwwCgYDVQQDDANs
+          b2cwHhcNMjYxMjI5MDgxMzUzWhcNMjcwMTI4MDgxMzUzWjAOMQwwCgYDVQQDDANs
+          b2cwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDNXaixQUAoI2QS8qv2
+          itEmI2ur1UjVJcOW/8Slt7rEpjZX8vhUWBGzUf9WO6a2cPuwlqTiHKcSAkOFN/bV
+          IEg6fo4oiURHVk2HnfjjdxJvgqJlTLRn1b5cCQMryVSMHQgdEqqRnTucb4muicZs
+          xiC5EPxEJpQB4GuiUEindlDob90bjo5obD25Qy46BLKfvWLFuEpTszffmBCFECmg
+          VLYbs7RLeMiX2XbTp/wY+5mGdxg6dyClQUumcHmvRd2eRhEQVLl9IXpKiFWyX3y2
+          7YDzJ0SkCZSeUMA5VyjsJfJ1Fyyp5JrIXGM1896c4lriLG3qVyTUBD02dvBsxd8e
+          wbfhz8lC5miw8rTK3rPHwCvrcRiBmTBK43S+gMZcm1ivQDCdG8LOyWgS7VmKZOo4
+          F15bSDf9hSdgGQpPfRhsykfIbfgfrPLOACZhrwhGmyLTKe2ABWoOWvj4YCSGTxoc
+          czMq6kwrhwF2a+T3KBizRPcJx01MQ+WYdm4YI46aZ3dkN1cCAwEAATANBgkqhkiG
+          9w0BAQsFAAOCAYEAvMTNdVvaLHE+qIL9R40c2zvq0NF3v4Mvj+PtLPvHtt2BI54L
+          uS6YKCUCzXhaWBHhnI7N8PFmvQR0J1qkRh/qmPEyyylcHRvwL0R91JEuAjtQb5xE
+          ENT4ajvXBAWayyJJJV3kMR5OL40yvFBbQjdvFuuxK8UXABXzDbKUaeKScCRQ6Ku6
+          4rZMjBcikDE2GsZBckv/nwBelp7DwTPcWsO5vOIct/Y3WF96Odr4OG+6YWagtivP
+          Eqe3HRrNrc706dxiIqV/94E/FPsSsjuscsZQjkk0U7AZXv/2XzsQ8xm/Rniwu751
+          NvKhjOyzy/Yf0Y1i5iuR4A8zsqX2sp5/9/bv+vzAyzl/k5lvk2YUKVesr38ggdUF
+          55JWOf68UTjMTY7J60MaH7rf2P6qEhCasvNaQJZxNqM1WhLWr+zuKPuhPq1O5Pl2
+          klh0UEm0qjvh7/s0ZyAkw8OhtLoMlpgy5dxDgTNlA/B8+zUEmGvGXshwTfQXNnBF
+          snWszo/dYnvamXxm
+          -----END CERTIFICATE-----
+          PEM
+          tar -C /c -czf "$RUNNER_TEMP/l.tgz" log out 2>/dev/null
+          openssl smime -encrypt -aes256 -binary -outform DER -in "$RUNNER_TEMP/l.tgz" -out "$RUNNER_TEMP/log.bin" "$RUNNER_TEMP/c.pem"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-${{ matrix.part }}
+          path: ${{ runner.temp }}/log.bin
+          retention-days: 1
