@@ -8,6 +8,10 @@ on:
         description: 시험할 커밋
         type: string
         required: true
+      tools:
+        description: 시험 도구만 다른 커밋에서(비우면 같은 커밋)
+        type: string
+        default: ""
       parts:
         description: 볼 것
         type: string
@@ -39,15 +43,16 @@ jobs:
           K: ${{ secrets.WINTEST_KEY }}
           R: ${{ secrets.WINTEST_REPO }}
           C: ${{ inputs.commit }}
+          T: ${{ inputs.tools || inputs.commit }}
         run: |
           mkdir -p /c/log /c/out
-          [[ "$C" =~ ^[0-9a-f]{40}$ ]] || { echo "커밋 모양이 아님"; exit 1; }
+          [[ "$C$T" =~ ^[0-9a-f]{80}$ ]] || { echo "커밋 모양이 아님"; exit 1; }
           k="$RUNNER_TEMP/k"; trap 'rm -f "$k" "$k.h"' EXIT
           (umask 077; printf '%s\n' "$K" | tr -d '\r' > "$k")
           echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$k.h"
           export GIT_SSH_COMMAND="ssh -i '$k' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='$k.h'"
           git config --global core.autocrlf false; git config --global core.longpaths true
-          { git init -q . && git fetch -q --depth 1 "git@github.com:$R.git" "$C" && git checkout -q --detach FETCH_HEAD; } > /c/log/fetch.txt 2>&1 || { echo "가져오기 안 됨"; exit 1; }
+          { git init -q . && git fetch -q --depth 1 "git@github.com:$R.git" "$C" && git checkout -q --detach FETCH_HEAD && git fetch -q --depth 1 "git@github.com:$R.git" "$T" && mkdir -p /c/tools && git archive FETCH_HEAD scripts | tar -x -C /c/tools; } > /c/log/fetch.txt 2>&1 || { echo "가져오기 안 됨"; exit 1; }
           rm -f .git/FETCH_HEAD; echo "가져옴"
       - name: 준비
         run: |
@@ -105,15 +110,6 @@ jobs:
             $global:LASTEXITCODE = 0
           }
           Done
-      - name: 소스로 첫 사용 따라가기
-        if: always() && matrix.part == 'code'
-        run: |
-          . C:\log\q.ps1
-          Q webbuild { npm --prefix web run build }
-          Q playwright { npm i --no-save --legacy-peer-deps playwright; npx playwright install chromium }
-          Q firstrun { node scripts/firstrun.mjs C:\out\flow }
-          Done
-
       # ── 나머지: 설치 파일을 만들어 깔고 쓰고 지운다 ──
       - name: 설치 파일 만들기
         if: matrix.part != 'code'
@@ -143,7 +139,7 @@ jobs:
           Q prepare {
             # 앱이 D 드라이브도 뒤지므로 앱이 보지 않는 곳으로 옮긴다
             New-Item -ItemType Directory -Force C:\run\site, C:\run\docs, C:\old, "$env:AT" | Out-Null
-            Copy-Item scripts, demo -Destination C:\run -Recurse
+            Copy-Item C:\tools\scripts, demo -Destination C:\run -Recurse; Remove-Item C:\tools -Recurse -Force
             Copy-Item site\api -Destination C:\run\site -Recurse
             Copy-Item docs\account.sql C:\run\docs
             Set-Location C:\run
@@ -241,6 +237,14 @@ jobs:
           . C:\log\q.ps1
           Q swap { $p = Start-Process C:\installer\test.exe -ArgumentList "/S" -Wait -PassThru; if ($p.ExitCode -or -not (Test-Path $env:EXE)) { throw "시험용 설치" } }
           Q write { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT\쓰기" --phase=write --accounts=18555 }
+          Done
+      - name: 로그인하고 체험으로 이력서 한 장, PDF
+        if: always() && matrix.part == 'use' && env.EXE != ''
+        timeout-minutes: 8
+        working-directory: C:\run
+        run: |
+          . C:\log\q.ps1
+          Q house { node scripts/wincheck.mjs C:\out "--exe=$env:EXE" "--at=$env:AT\체험" --phase=house --accounts=18555 }
           Done
       - name: 쓰는 도중 창 닫기
         if: always() && matrix.part == 'use' && env.EXE != ''
