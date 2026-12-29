@@ -152,7 +152,9 @@ jobs:
             '{"type":"module"}' | Set-Content package.json
             npm i --no-audit --no-fund --ignore-scripts playwright fflate "@electric-sql/pglite" "@anthropic-ai/sdk" google-auth-library
             if ($LASTEXITCODE) { throw "npm" }
-            New-Item HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Set-ItemProperty -Name HideFirstRunExperience -Value 1 -Type DWord
+            New-Item HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+            New-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -PropertyType DWord -Force | Out-Null
+            if (Get-ChildItem $env:GITHUB_WORKSPACE -Force) { throw "소스가 남음" }
             if ($env:PART -eq "fast") {
               npx playwright install chromium --only-shell
               # 회사·학교 컴퓨터처럼 '문서'를 옮겨 둔다
